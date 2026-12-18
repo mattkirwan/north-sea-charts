@@ -32,7 +32,7 @@ class Decode(unittest.TestCase):
         np.testing.assert_allclose(d['ux'], u, atol=0.25 + 1e-9)
         np.testing.assert_allclose(d['uy'], v, atol=0.25 + 1e-9)
         np.testing.assert_array_equal(np.isnan(d['h']), np.isnan(h))
-        np.testing.assert_allclose(d['t'][~np.isnan(t)], t[~np.isnan(t)], atol=0.05 + 1e-9)
+        np.testing.assert_allclose(d['t'][~np.isnan(t)], t[~np.isnan(t)], atol=0.5 / cf.SCALE['t'] + 1e-9)
 
     def test_a_frame_of_the_wrong_size_is_refused(self):
         with self.assertRaisesRegex(ValueError, 'bytes'):
@@ -128,10 +128,39 @@ class CellProblems(unittest.TestCase):
         self.assertTrue(found and all('cell hs' in f for f in found))
 
     def test_a_period_past_what_a_byte_holds_is_stored_at_the_ceiling(self):
-        # 2026-12-18 06z +120 h, South of Iceland: NOAA's 26.64 s stored as 25.4.
-        self.assertEqual(vf.cell_problems(self.ours(tl=25.4), self.Src(tl=26.64)), [])
-        self.assertTrue(vf.cell_problems(self.ours(tl=25.4), self.Src(tl=20.0)))
-        self.assertTrue(vf.cell_problems(self.ours(tl=24.0), self.Src(tl=26.64)))
+        self.assertEqual(vf.cell_problems(self.ours(tl=50.8), self.Src(tl=53.0)), [])
+        self.assertTrue(vf.cell_problems(self.ours(tl=50.8), self.Src(tl=20.0)))
+        # 2026-12-18 06z +120 h, South of Iceland: NOAA's 26.64 s, stored at 0.1 s steps as 25.4.
+        old = {**grid.CELL_SCALE, 'tp': 10, 'tl': 10}
+        self.assertEqual(vf.cell_problems(self.ours(tl=25.4), self.Src(tl=26.64), old), [])
+        self.assertTrue(vf.cell_problems(self.ours(tl=24.0), self.Src(tl=26.64), old))
+        # Now stored as it is, in 0.2 s steps.
+        self.assertEqual(vf.cell_problems(self.ours(tl=26.6), self.Src(tl=26.64)), [])
+        self.assertTrue(vf.cell_problems(self.ours(tl=25.4), self.Src(tl=26.64)))
+
+    def test_frames_decode_at_the_scale_their_manifest_gives(self):
+        P = S = 3
+        old = {**cf.SCALE, 't': 10}
+        q = cf.SCALE
+        try:
+            cf.SCALE = old
+            body = cf.encode(np.full((P, P), 1000.0), np.zeros((P, P)), np.zeros((P, P)), np.full((S, S), 2.0), np.full((S, S), 12.3))
+        finally:
+            cf.SCALE = q
+        self.assertAlmostEqual(vf.decode(body, P, S, old)['t'][0, 0], 12.3)
+
+    def test_tiles_decode_at_the_scale_their_manifest_gives(self):
+        # A run stored at 0.1 s steps, read after the code moved to 0.2 s.
+        old = {**grid.CELL_SCALE, 'tp': 10, 'tl': 10}
+        t = {k: np.full((1, grid.TILE, grid.TILE), 1.0) for k, _ in grid.VARS}
+        t['tl'][:] = 12.3
+        q = grid.CELL_SCALE
+        try:
+            grid.CELL_SCALE = old
+            body = grid.encode_tile(t)
+        finally:
+            grid.CELL_SCALE = q
+        self.assertAlmostEqual(grid.decode_tile(body, 1, scale=old)['tl'][0, 0, 0], 12.3)
 
     def test_direction_wraps_past_north(self):
         self.assertEqual(vf.cell_problems(self.ours(dp=0.0), self.Src(dp=359.5)), [])

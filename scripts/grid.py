@@ -44,8 +44,8 @@ the next (modulo 256, or 65536 for pressure, low bytes then high), which gzip
 packs tight:
 
   hs  uint8   significant wave height, m * 10       (255 = no sea)
-  tp  uint8   peak period, s * 10                   (255 = no sea)
-  tl  uint8   period of the longest swell, s * 10   (255 = no sea)
+  tp  uint8   peak period, s * 5                    (255 = no sea)
+  tl  uint8   period of the longest swell, s * 5    (255 = no sea)
   dl  uint8   direction the longest swell comes from, 2° steps (255 = no sea)
   dp  uint8   direction the peak waves come from, 2° steps     (255 = no sea)
   u   int8    10 m wind towards the east, m/s * 2   (-128 = none)
@@ -86,7 +86,8 @@ ATLANTIC = dict(e=-6, rows=2)                      # west of 6W, open-sea points
 DENSE = dict(s=51, n=61, w=-4, e=9)                # the North Sea, Dover to Shetland: its d4 points every half degree out at sea
 WINDOW = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'window.json')
 VARS = [('hs', 'u1'), ('tp', 'u1'), ('tl', 'u1'), ('dl', 'u1'), ('dp', 'u1'), ('u', 'i1'), ('v', 'i1'), ('p', 'u2')]
-CELL_SCALE = dict(hs=10, tp=10, tl=10, dir=2, wind=2, p=[20, 850])   # the manifest's cells.scale
+# The manifest's cells.scale. Periods in 0.2 s steps, up to 50.8 s (chart_frames.SCALE).
+CELL_SCALE = dict(hs=10, tp=5, tl=5, dir=2, wind=2, p=[20, 850])
 ENCODING = 'cell-series-v1'
 
 
@@ -268,13 +269,14 @@ def tile_size(steps, side=TILE):
     return side * side * steps * sum(int(typ[1]) for _, typ in VARS)
 
 
-def decode_tile(body, steps, side=TILE):
+def decode_tile(body, steps, side=TILE, scale=None):
     """A tile's bytes (after gunzip) as {var: (steps, side, side)} in m, s,
-    degrees, m/s and hPa, NaN where missing: encode_tile() undone."""
+    degrees, m/s and hPa, NaN where missing: encode_tile() undone, at the
+    scale given (a manifest's cells.scale; else this code's)."""
     a = np.frombuffer(body, dtype=np.uint8)
     if a.size != tile_size(steps, side):
         raise ValueError(f'a tile of {a.size} bytes; {steps} steps make {tile_size(steps, side)}')
-    s, n, o, out = CELL_SCALE, side * side * steps, 0, {}
+    s, n, o, out = scale or CELL_SCALE, side * side * steps, 0, {}
     for k, typ in VARS:
         if typ == 'u2':
             raw = a[o:o + n].astype(np.int64) + 256 * a[o + n:o + 2 * n].astype(np.int64)

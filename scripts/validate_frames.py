@@ -75,24 +75,30 @@ SPAN_CELLS = 2
 # four nodes (and the limit either way) passes too.
 # The cell tiles are NOAA's own grid points, not resampled: all that's allowed
 # is rounding to the steps they're stored in (grid.py), half a step either way.
-CELL_LIMITS = dict(hs=0.05, tl=0.05, p=0.025, u=0.25, v=0.25, dp=1.0)
-# A byte holds up to 254 steps (255 is no sea), so a period stores as 25.4 s at
-# most: a longer one (a long, low swell now and then) reads as 25.4.
-CELL_CEILING = dict(hs=254 / grid.CELL_SCALE['hs'], tl=254 / grid.CELL_SCALE['tl'])
+def cell_limits(s):
+    return dict(hs=0.5 / s['hs'], tl=0.5 / s['tl'], p=0.5 / s['p'][0], u=0.5 / s['wind'], v=0.5 / s['wind'], dp=s['dir'] / 2)
+
+
+# A byte holds up to 254 steps (255 is no sea): past that a value reads as the
+# ceiling (25.4 m of wave; 50.8 s of period, 25.4 s in runs stored at 0.1 s).
+def cell_ceiling(s):
+    return dict(hs=254 / s['hs'], tl=254 / s['tl'])
 MIN_WIND_FOR_DIRECTION = 5.0     # m/s: below it the direction is mostly noise
 MIN_HS_FOR_PERIOD = 0.5          # m: a flat sea's period means little
 
 
 # ---- Reading what we publish ----------------------------------------------------------
 
-def decode(body, P, S):
+def decode(body, P, S, scale=None):
     """A frame's bytes (after gunzip) as hPa, m/s along the square's axes, m and s
-    (NaN where there's no sea): chart_frames.encode() undone."""
+    (NaN where there's no sea): chart_frames.encode() undone, at the scale given
+    (the manifest's; else this code's)."""
     n, m = P * P, S * S
     a = np.frombuffer(body, dtype=np.uint8)
     if a.size != 4 * n + 2 * m:
         raise ValueError(f'a frame of {a.size} bytes; the grids make {4 * n + 2 * m}')
-    (ps, pb), sc = cf.SCALE['p'], cf.SCALE
+    sc = scale or cf.SCALE
+    ps, pb = sc['p']
 
     def rows(x, k, mod):
         return np.cumsum(x.reshape(k, k).astype(np.int64), axis=1) % mod
@@ -123,7 +129,8 @@ def published_cells(base, manifest, tiles, step):
         if name not in manifest['cells']['tiles']:
             return None
         if name not in tiles:
-            tiles[name] = grid.decode_tile(gzip.decompress(check_fresh.get(check_fresh.cell_url(base, manifest, name))), n)
+            tiles[name] = grid.decode_tile(gzip.decompress(check_fresh.get(check_fresh.cell_url(base, manifest, name))), n,
+                                           scale=manifest['cells'].get('scale'))
         return tile_reader(tiles, manifest['steps'].index(step))(cid)
     return cell_at
 
@@ -279,11 +286,13 @@ def problems(res):
     return out
 
 
-def cell_problems(cell_at, src):
+def cell_problems(cell_at, src, scale=None):
     """Sentences for every cell value at the points (inside grid.CELL_BOX) that
     isn't NOAA's own, rounded as stored; empty if none. cell_at(cid) gives a
-    cell's values from our tiles at this step."""
-    out = []
+    cell's values from our tiles at this step, stored at scale (the manifest's
+    cells.scale; else this code's)."""
+    scale = scale or grid.CELL_SCALE
+    limits, ceiling, out = cell_limits(scale), cell_ceiling(scale), []
     for name, lat, lon in POINTS:
         cid = grid.cell_id(lat, lon)
         if grid.tile_of(cid) is None:
@@ -292,11 +301,11 @@ def cell_problems(cell_at, src):
         if ours is None:
             continue
         theirs = src.cell(cid)
-        for key, lim in CELL_LIMITS.items():
+        for key, lim in limits.items():
             a, b = float(ours[key]), float(theirs[key])
             if np.isnan(a) and np.isnan(b):
                 continue
-            if key in CELL_CEILING and abs(a - CELL_CEILING[key]) < 1e-6 and b >= a:
+            if key in ceiling and abs(a - ceiling[key]) < 1e-6 and b >= a:
                 continue   # past what a byte holds: stored at the ceiling
             d = angle_diff(a, b) if key == 'dp' else abs(a - b)
             if not d <= lim + 1e-6:
@@ -416,11 +425,12 @@ def main(argv=None):
         else:
             body = published(args.frames_url, manifest, step)
             cell_at = published_cells(args.frames_url, manifest, tiles, step)
-        fr = decode(body, P, S)
+        fr = decode(body, P, S, None if args.local else manifest.get('scale'))
         src = Source(run, step)
         res = compare(fr, src, glon, glat, slon, slat)
         res['step'] = step
-        bad = problems(res) + (cell_problems(cell_at, src) if cell_at else [])
+        cscale = None if args.local else (manifest.get('cells') or {}).get('scale')
+        bad = problems(res) + (cell_problems(cell_at, src, cscale) if cell_at else [])
         report.append(res)
         found += [f'+{step} h: {b}' for b in bad]
         g = res['grid']
