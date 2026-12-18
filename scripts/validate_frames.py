@@ -69,9 +69,16 @@ LIMITS = dict(p_point=2.0, p_rms=0.8, wind_point=2.5, wind_rms=0.8, dir_point=25
 # jump puts the frame's value and NOAA's own at the point apart. So at a
 # point, a period within the cells this near (either way) passes too.
 SPAN_CELLS = 2
+# The wind can have a jet or a front narrower than the frame's 40 km between
+# nodes: NOAA's 17 m/s at a point where all four nodes round it have 9 to 12.
+# The frame carries the nodes, so at a point, a speed within NOAA's at those
+# four nodes (and the limit either way) passes too.
 # The cell tiles are NOAA's own grid points, not resampled: all that's allowed
 # is rounding to the steps they're stored in (grid.py), half a step either way.
 CELL_LIMITS = dict(hs=0.05, tl=0.05, p=0.025, u=0.25, v=0.25, dp=1.0)
+# A byte holds up to 254 steps (255 is no sea), so a period stores as 25.4 s at
+# most: a longer one (a long, low swell now and then) reads as 25.4.
+CELL_CEILING = dict(hs=254 / grid.CELL_SCALE['hs'], tl=254 / grid.CELL_SCALE['tl'])
 MIN_WIND_FOR_DIRECTION = 5.0     # m/s: below it the direction is mostly noise
 MIN_HS_FOR_PERIOD = 0.5          # m: a flat sea's period means little
 
@@ -121,14 +128,26 @@ def published_cells(base, manifest, tiles, step):
     return cell_at
 
 
-def frame_at(fr, name, lon, lat):
-    """A frame's grid, bilinear, at a point; NaN if any corner is."""
-    n = fr[name].shape[0]
+def frame_rc(n, lon, lat):
+    """A point's fractional row and column on an n by n frame grid."""
     x, y = cf.FWD(lon, lat)
     fx, fy = (x - cf.X0) / (cf.X1 - cf.X0) * (n - 1), (y - cf.Y0) / (cf.Y1 - cf.Y0) * (n - 1)
     if not (0 <= fx <= n - 1 and 0 <= fy <= n - 1):
         raise ValueError(f'{lat}N {lon}E is outside the square')
-    return bilinear(fr[name], fy, fx)
+    return fy, fx
+
+
+def frame_at(fr, name, lon, lat):
+    """A frame's grid, bilinear, at a point; NaN if any corner is."""
+    return bilinear(fr[name], *frame_rc(fr[name].shape[0], lon, lat))
+
+
+def corners(grid_lon, grid_lat, lon, lat):
+    """The longitudes and latitudes of the four frame nodes round a point."""
+    n = grid_lon.shape[0]
+    r, c = frame_rc(n, lon, lat)
+    r0, c0 = min(int(np.floor(r)), n - 2), min(int(np.floor(c)), n - 2)
+    return grid_lon[r0:r0 + 2, c0:c0 + 2], grid_lat[r0:r0 + 2, c0:c0 + 2]
 
 
 def bilinear(grid, r, c):
@@ -204,6 +223,9 @@ def compare(fr, src, grid_lon, grid_lat, slon, slat):
                    hs=[round(float(frame_at(fr, 'h', lon, lat)), 2), round(float(src.at('hs', lon, lat)), 2)],
                    tp=[round(float(frame_at(fr, 't', lon, lat)), 2), round(float(src.at('tp', lon, lat)), 2)],
                    tp_span=src.span('tp', lon, lat))
+        clon, clat = corners(grid_lon, grid_lat, lon, lat)
+        nodes = np.hypot(src.at('u', clon, clat), src.at('v', clon, clat))
+        row['wind_span'] = [round(float(nodes.min()), 2), round(float(nodes.max()), 2)]
         # to_/from direction doesn't matter: both are the way the wind blows.
         row['dir'] = [round(float(np.degrees(np.arctan2(u, v)) % 360), 1), round(float(np.degrees(np.arctan2(su, sv)) % 360), 1)]
         out['points'].append(row)
@@ -242,6 +264,8 @@ def problems(res):
                 out.append(f"{r['point']}: {key} is {ours} here and {theirs} in NOAA's file")
             elif key == 'tp' and 'tp_span' in r and r['tp_span'][0] - lim <= ours <= r['tp_span'][1] + lim:
                 continue   # the longest swell's period jumps from cell to cell; ours is still NOAA's, near the point
+            elif key == 'wind' and 'wind_span' in r and r['wind_span'][0] - lim <= ours <= r['wind_span'][1] + lim:
+                continue   # a jet narrower than the frame's nodes; ours is NOAA's at the nodes round the point
             elif not np.isnan(ours) and abs(ours - theirs) > lim:
                 out.append(f"{r['point']}: {key} {ours} against NOAA's {theirs} {unit} (limit {lim})")
         if r['wind'][1] >= MIN_WIND_FOR_DIRECTION and angle_diff(*r['dir']) > L['dir_point']:
@@ -272,6 +296,8 @@ def cell_problems(cell_at, src):
             a, b = float(ours[key]), float(theirs[key])
             if np.isnan(a) and np.isnan(b):
                 continue
+            if key in CELL_CEILING and abs(a - CELL_CEILING[key]) < 1e-6 and b >= a:
+                continue   # past what a byte holds: stored at the ceiling
             d = angle_diff(a, b) if key == 'dp' else abs(a - b)
             if not d <= lim + 1e-6:
                 out.append(f'{name} ({cid}): cell {key} {a} against NOAA\'s {b} (limit {lim})')

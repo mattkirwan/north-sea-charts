@@ -77,6 +77,12 @@ class Problems(unittest.TestCase):
         self.assertTrue(vf.problems(case(tp=[4.0, 10.4], tp_span=[6.9, 14.2])))
         self.assertTrue(vf.problems(case(tp=[7.0, 10.4])))                 # no span: the point alone
 
+    def test_a_wind_off_the_point_but_within_noaas_at_the_nodes_round_it_passes(self):
+        # 2026-12-16 12z, Biscay: a jet between the frame's nodes.
+        self.assertEqual(vf.problems(case(wind=[10.18, 16.78], wind_span=[8.71, 11.91])), [])
+        self.assertTrue(vf.problems(case(wind=[3.0, 16.78], wind_span=[8.71, 11.91])))
+        self.assertTrue(vf.problems(case(wind=[10.18, 16.78])))           # no span: the point alone
+
     def test_a_whole_grid_off(self):
         r = case()
         r['grid']['p']['rms'] = 5.0
@@ -120,6 +126,12 @@ class CellProblems(unittest.TestCase):
     def test_a_resampled_value_is_a_fault(self):
         found = vf.cell_problems(self.ours(hs=1.4), self.Src())
         self.assertTrue(found and all('cell hs' in f for f in found))
+
+    def test_a_period_past_what_a_byte_holds_is_stored_at_the_ceiling(self):
+        # 2026-12-18 06z +120 h, South of Iceland: NOAA's 26.64 s stored as 25.4.
+        self.assertEqual(vf.cell_problems(self.ours(tl=25.4), self.Src(tl=26.64)), [])
+        self.assertTrue(vf.cell_problems(self.ours(tl=25.4), self.Src(tl=20.0)))
+        self.assertTrue(vf.cell_problems(self.ours(tl=24.0), self.Src(tl=26.64)))
 
     def test_direction_wraps_past_north(self):
         self.assertEqual(vf.cell_problems(self.ours(dp=0.0), self.Src(dp=359.5)), [])
