@@ -174,10 +174,10 @@ class Tiles(unittest.TestCase):
         body = grid.encode_tile(t)
         self.assertEqual(len(body), grid.tile_size(len(STEPS)))
         d = grid.decode_tile(body, len(STEPS))
-        for k, half in (('hs', 0.05), ('tp', 0.05), ('tl', 0.05), ('u', 0.25), ('v', 0.25), ('p', 0.025)):
+        for k, half in (('hs', 0.05), ('tp', 0.1), ('tl', 0.1), ('u', 0.25), ('v', 0.25), ('p', 0.025)):
             np.testing.assert_array_equal(np.isnan(d[k]), np.isnan(t[k]), k)
             ok = ~np.isnan(t[k])
-            np.testing.assert_allclose(d[k][ok], np.clip(t[k][ok], -63.5 if k in 'uv' else 0, 25.4 if k in ('hs', 'tp', 'tl') else 9e9),
+            np.testing.assert_allclose(d[k][ok], np.clip(t[k][ok], -63.5 if k in 'uv' else 0, {'hs': 25.4, 'tp': 50.8, 'tl': 50.8}.get(k, 9e9)),
                                        atol=half + 1e-4, err_msg=k)
         for k in ('dl', 'dp'):
             ok = ~np.isnan(t[k])

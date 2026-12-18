@@ -79,11 +79,11 @@ class RoundTrip(unittest.TestCase):
         p = np.full((P, P), 1000.0)
         u = np.array([[100.0, -100.0, 0]] * P)              # past int8 at 2 per m/s
         h = np.array([[40.0, -1.0, np.nan]] * S)            # past 25.4 m; below 0; land
-        t = np.array([[40.0, 5.0, np.nan]] * S)
+        t = np.array([[60.0, 26.6, np.nan]] * S)            # past 50.8 s; a long swell 0.1 s steps couldn't hold
         d = app_decode(cf.encode(p, u, u, h, t), P, S)
         np.testing.assert_allclose(d['u'][0], [63.5, -63.5, 0])
         np.testing.assert_allclose(d['h'][0], [25.4, 0, np.nan])
-        np.testing.assert_allclose(d['t'][0], [25.4, 5.0, np.nan])
+        np.testing.assert_allclose(d['t'][0], [50.8, 26.6, np.nan])
 
 
 class Checks(unittest.TestCase):

@@ -16,7 +16,7 @@ Each frame is one gzipped file in this order:
   wind east  int8    m/s * 2, along the square's x     P x P
   wind north int8    m/s * 2, along the square's y     P x P   (y up)
   height     uint8   significant wave height, m * 10   S x S   (255 = no sea)
-  period     uint8   period of the longest swell, s*10 S x S   (255 = no sea)
+  period     uint8   period of the longest swell, s*5  S x S   (255 = no sea)
 Rows run north to south (top of the square first), columns west to east, and
 each grid's nodes sit on the square's edges. Every row is stored as the
 differences along it (modulo 256, or 65536 for pressure), which gzip packs
@@ -63,7 +63,9 @@ GFS = {'PRMSL:mean sea level': 'p', 'UGRD:10 m above ground': 'u', 'VGRD:10 m ab
 WAVE = {'HTSGW:surface': 'hs', 'PERPW:surface': 'tp', **{f'SWELL:{k} in sequence': f'sh{k}' for k in (1, 2, 3)},
         **{f'SWPER:{k} in sequence': f'sp{k}' for k in (1, 2, 3)}, 'DIRPW:surface': 'dp',
         **{f'SWDIR:{k} in sequence': f'sd{k}' for k in (1, 2, 3)}}
-SCALE = dict(p=[20, 850], wind=2, h=10, t=10)     # stored = (value - base) * scale; the manifest's scale
+# stored = (value - base) * scale; the manifest's scale. Period in 0.2 s steps,
+# up to 50.8 s: at 0.1 s a long swell (26.6 s, 2026-12-18) passed the byte's 25.4.
+SCALE = dict(p=[20, 850], wind=2, h=10, t=5)
 LONG_MIN_M = 0.1
 ICE_URL = 'https://cryo.met.no/sites/cryo/files/latest/NIS_arctic_latest_pl_a.zip'
 ICE_SIMPLIFY_KM = 0.5
