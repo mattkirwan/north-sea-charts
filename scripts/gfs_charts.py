@@ -19,8 +19,9 @@ pressure charts.
 
 The charts are NOAA's numbers, drawn. From the same numbers (see
 swell_sources.py) come the swell window (window.json), bomb low alerts (in
-the manifest) and our own swell forecast for Saltburn (forecast.json). Checks
-before publishing: every frame present, pressures within physical limits.
+the manifest), each storm followed from run to run (storms.json, storms.py)
+and our own swell forecast for Saltburn (forecast.json). Checks before
+publishing: every frame present, pressures within physical limits.
 
   python scripts/gfs_charts.py OUT_DIR
 
@@ -55,6 +56,7 @@ from shapely.geometry import box
 from shapely.ops import unary_union
 
 from gfs_latest import BUCKET, STEPS, grib_url, label, latest_run
+import storms
 import swell_sources
 
 AREA = dict(w=-90, e=90, s=20, n=90)          # data we draw: well beyond the map, so colour fills it
@@ -339,6 +341,37 @@ def keep_analyses(run, frames_path, out_path):
     return swell_sources.join_winds(swell_sources.winds_from_npz(np.load(out_path)), now)
 
 
+def follow_storms(run, alerts, path, known=True):
+    """Each storm sending swell our way, followed on from the last run's list
+    (storms.py), with the buoys' readings to say whether it arrived. Not known
+    (this run's alerts failed): the list is passed on as it was."""
+    def published(url):
+        for wait in (5, 20, None):
+            try:
+                return json.loads(get(url))
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    return {}
+                if wait is None:
+                    raise
+            except OSError:
+                if wait is None:
+                    raise
+            time.sleep(wait)
+    was = published(PUBLISHED + 'storms.json').get('storms', [])
+    try:
+        stations = published(PUBLISHED.replace('/charts/', '/data/') + 'waves.json').get('stations', [])
+    except Exception as e:
+        print(f'  No buoy readings for the storms: {e}')
+        stations = []
+    now = int(time.time() * 1000)
+    out = storms.follow(was, alerts, int(run.timestamp() * 1000), stations, now) if known else was
+    with open(path, 'w') as fh:
+        json.dump(dict(run=int(run.timestamp() * 1000), generated=now, storms=out), fh, separators=(',', ':'))
+    for s in out:
+        print(f"  storm {s['id']}: {s['stage']}, {s['alert']['hPa']} hPa {s['alert']['where']}")
+
+
 def write_grid(path):
     """Where each whole 2° of latitude and longitude falls on the chart, as
     fractions of its width and height from the top left, so the app can draw
@@ -570,17 +603,26 @@ def main():
     write_grid(os.path.join(outdir, 'grid.json'))
     # Saltburn's swell window, bomb lows sending swell our way, and our swell
     # forecast. None of them ever holds the charts up.
-    window, alerts, forecast = None, [], None
+    window, alerts, sending, alerts_ok, forecast = None, [], [], False, None
     try:
         window = swell_sources.swell_window()
         with open(os.path.join(outdir, 'window.json'), 'w') as fh:
             json.dump(window, fh)
         print(f'  window.json: open past 1000 km on {swell_sources.open_sectors(window, 1000)}')
-        alerts = swell_sources.storm_alerts(run, steps6, frames, window) if len(steps6) > 4 else []
+        sending = swell_sources.storm_alerts(run, steps6, frames, window, storms.LEAST) if len(steps6) > 4 else []
+        alerts_ok = len(steps6) > 4
+        alerts = [a for a in sending if a['kind'] == 'bomb']
         for a in alerts:
             print(f"  alert: {a['hPa']} hPa {a['where']}, {a['drop24']} hPa in 24 h; pulses {[(p['where'], p['kn']) for p in a['pulses']]}")
     except Exception as e:
         print(f'  No swell window or alerts this run: {e}')
+    storms_file = None
+    try:
+        # A run whose alerts failed says nothing about which storms are gone.
+        follow_storms(run, sending, os.path.join(outdir, 'storms.json'), known=alerts_ok)
+        storms_file = 'storms.json'
+    except Exception as e:
+        print(f'  Storms not followed this run: {e}')
     try:
         if window and winds and len(steps6) > 4:
             series, events = swell_sources.swell_forecast(run, winds, window, dense_ice)
@@ -593,7 +635,7 @@ def main():
         print(f'  No swell forecast this run: {e}')
     print(f'  fields.npz: {os.path.getsize(os.path.join(outdir, "fields.npz")) // 1024} KB')
     manifest = dict(run=int(run.timestamp() * 1000), runLabel=label(run), steps=steps, file='f%03d.png', data='fields.npz', map=MAP_NAME, grid='grid.json',
-                    window='window.json' if window else None, alerts=alerts, forecast=forecast,
+                    window='window.json' if window else None, alerts=alerts, storms=storms_file, forecast=forecast,
                     waves=dict(height='h%03d.png', period='t%03d.png', source='NOAA GFS-Wave 0.25°') if waves_ok else None,
                     ice=dict(file='ice.png', date=ice_date) if ice_date else None,
                     generated=int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000), source='NOAA GFS 0.25°',
