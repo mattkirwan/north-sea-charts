@@ -284,9 +284,9 @@ def swell_path(window, la, lo):
     return best_d, aim, seen
 
 
-def storm_alerts(run, steps, frames, window, least=1):
-    """Lows in the run deepening at least this fast (in bergerons: 1 is a bomb)
-    whose winds are aimed at Saltburn, with when their swell would arrive. frames: per step, dicts of prmsl (Pa), u10, v10 (m/s)
+def storm_alerts(run, steps, frames, window):
+    """Bomb lows in the run whose winds are aimed at Saltburn, with when their
+    swell would arrive. frames: per step, dicts of prmsl (Pa), u10, v10 (m/s)
     on a regular lat/lon grid (any resolution; thinned to 1°)."""
     lat_all, lon_all = frames[0]['prmsl'].latitude.values, frames[0]['prmsl'].longitude.values
     k = max(1, int(round(1.0 / abs(float(lat_all[1] - lat_all[0])))))
@@ -311,7 +311,7 @@ def storm_alerts(run, steps, frames, window, least=1):
                 need = 24 * np.sin(np.radians(la)) / np.sin(np.radians(60))
                 if best is None or drop / need > best[0]:
                     best = (drop / need, drop, t)
-        if not best or best[0] < least:
+        if not best or best[0] < 1:
             continue
         # Winds near the low (within 1200 km) blowing along a path to Saltburn.
         aimed = []  # (time, km, kn, straight, lat, lon)
@@ -356,7 +356,7 @@ def storm_alerts(run, steps, frames, window, least=1):
                 arriveTo=ms(max(t + dt.timedelta(hours=x[1] / cg_kmh(14)) for x in cells)),
                 path='straight' if sum(x[3] for x in cells) >= len(cells) / 2 else 'bend'))
         alerts.append(dict(
-            kind='bomb' if best[0] >= 1 else 'low', at=ms(deepest[0]), hPa=round(deepest[3]), lat=round(deepest[1], 1), lon=round(deepest[2], 1),
+            kind='bomb', at=ms(deepest[0]), hPa=round(deepest[3]), lat=round(deepest[1], 1), lon=round(deepest[2], 1),
             where=place(deepest[1], deepest[2]), drop24=round(best[1]), bergeron=round(best[0], 1), deepeningAt=ms(best[2]),
             windKn=round(peak_wind), first=ms(first), pulses=pulses,
             # Its strongest winds, if they weren't aimed down our window (most of that swell goes elsewhere).
