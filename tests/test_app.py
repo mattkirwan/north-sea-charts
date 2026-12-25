@@ -1043,6 +1043,7 @@ class App(unittest.TestCase):
         self.page.click('[data-go="about"]')
         self.assertEqual(self.shown(), 'About')
         self.assertIn('MET Norway', self.page.locator('#about').text_content())
+        self.assertEqual(self.page.locator('#about a.nss-menu-item').get_attribute('href'), 'privacy.html')
         g = self.box('#about .nss-sheet-grip')
         x, y = g['x'] + g['width'] / 2, g['y'] + g['height'] / 2
         # A short pull springs back; a long one closes it.

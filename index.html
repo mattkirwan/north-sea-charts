@@ -141,6 +141,8 @@
   .nss-sheet-grip::after { content: ""; position: absolute; inset: -14px -60px; }
   .nss-sheet-head .nss-menu-btn { flex: 0 0 44px; width: 44px; }
   .nss-setting .nss-switch button { text-transform: uppercase; }
+  /* A menu item that is a link (About › Privacy) looks as the buttons do. */
+  a.nss-menu-item { box-sizing: border-box; text-decoration: none; }
   .nss-about { margin: 0; display: flex; flex-direction: column; gap: 2px; }
   .nss-about > div { display: flex; flex-direction: column; gap: 4px; padding: var(--space-2) var(--space-3); }
   .nss-about dd { margin: 0; }
@@ -545,7 +547,8 @@
   <ul class="nss-menu-list" role="radiogroup" aria-label="Language" data-t-label="language" data-langs></ul>
   <div class="nss-sheet-foot" data-lang-foot hidden><button type="button" class="nss-menu-btn" data-close aria-label="Close" data-t-label="close" data-icon="close"></button></div>
 </div>
-<!-- About: Matt's words, then where the data comes from. -->
+<!-- About: Matt's words, where the data comes from, then the privacy page (not
+     in the menu itself: another row there pushes Close off a small phone). -->
 <div class="nss-sheet" id="about" data-sheet="about" role="dialog" aria-modal="true" aria-label="About" data-t-label="about" hidden>
   <span class="nss-sheet-grip" aria-hidden="true"></span>
   <div class="nss-sheet-head"><button type="button" class="nss-menu-btn" data-back aria-label="Back to menu" data-t-label="back" data-icon="back"></button><h2 class="nss-sheet-title" data-t="about">About</h2></div>
@@ -557,6 +560,7 @@
     <div><dt class="nss-menu-name">GFS-Wave</dt><dd class="nss-menu-sub" data-t="waveSub">Swell height and period, from NOAA's wave model, run with GFS</dd></div>
     <div><dt class="nss-menu-name" data-t="ice">Sea ice</dt><dd class="nss-menu-sub" data-t="iceSub">MET Norway's ice chart, once a day</dd></div>
   </dl>
+  <a class="nss-menu-item" href="privacy.html"><span class="nss-menu-text"><span class="nss-menu-name" data-t="privacy">Privacy</span><span class="nss-menu-sub" data-t="privacySub">What is counted, and how to opt out</span></span><span data-icon="chevron" data-icon-size="sm"></span></a>
 </div>
 <!-- ?v= is the deploy's commit (deploy.yml), so a new page never runs
      the last deploy's scripts kept by the browser. data-release, above, is
